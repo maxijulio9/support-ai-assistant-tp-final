@@ -14,25 +14,16 @@ import { STATUS_FILTER_OPTIONS } from './interaction-status';
 import { buildCases, filterInteractions, mergeInteractions, unresolvedIncompleteKeys } from './case-grouping';
 import { HistoryExportComponent } from './history-export/history-export.component';
 import { CaseTableComponent } from './case-table/case-table.component';
-import { PAGE_SIZE_OPTIONS, paginateCases } from './history-pagination';
+import { PAGE_SIZE_OPTIONS, needsMoreBatch, paginateCases, rangeLabelText } from './history-pagination';
 import { parseHistoryParams, serializeHistoryParams, toggleExpanded } from './history-url-state';
-import {
-  SUBJECT_SEARCH_NOTE,
-  ServerFilters,
-  casesChipText,
-  countNoticeText,
-  isSubjectSearch,
-  issueKeyOf,
-  loadMoreText,
-  mergeCategories,
-  sameServerFilters,
-} from './history-query';
+import { ServerFilters, casesCountText, issueKeyOf, mergeCategories, sameServerFilters } from './history-query';
 import { HistoryRange, resolveHistoryRange } from './history-range';
 import { parseIsoDateLocal, toIsoDate } from '../dashboard/period';
 import { InteractionListItem } from '../../api/models/interaction-list-item';
 
 export type CompletionState = 'loading' | 'error';
-export type RowsState = 'loading' | 'empty' | 'no-results' | 'error' | 'loaded';
+// filling: se estan pidiendo tandas para llenar la pagina pedida; batch-error: una tanda fallo
+export type RowsState = 'loading' | 'filling' | 'empty' | 'no-results' | 'error' | 'batch-error' | 'loaded';
 
 @Component({
   selector: 'app-interactions',
@@ -93,8 +84,6 @@ export class InteractionsComponent {
   private moreSubscription: Subscription | null = null;
   readonly loadingMore = signal(false);
   readonly loadMoreError = signal(false);
-  readonly subjectSearchNote = SUBJECT_SEARCH_NOTE;
-  readonly historyLimit = this.interactionsService.historyLimit;
   readonly statusOptions = STATUS_FILTER_OPTIONS;
   readonly skeletonRows = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
@@ -120,8 +109,6 @@ export class InteractionsComponent {
   );
 
   readonly hasMore = computed(() => this.items().length < this.total());
-  readonly showSubjectNote = computed(() => isSubjectSearch(this.searchTerm()));
-  readonly loadMoreLabel = computed(() => loadMoreText(this.historyLimit, this.items().length, this.total()));
 
   // Tickets que el corte de la lista pudo dejar incompletos y todavia no se
   // completaron; con todo cargado no hay ninguno
@@ -171,8 +158,21 @@ export class InteractionsComponent {
   readonly effectivePage = computed(() => this.pagination().page);
   readonly totalPages = computed(() => this.pagination().totalPages);
 
-  readonly limitNotice = computed(() => countNoticeText(this.totalFiltered(), this.items().length, this.total()));
-  readonly casesChip = computed(() => casesChipText(this.totalFiltered(), this.items().length, this.total()));
+  readonly casesChip = computed(() => casesCountText(this.totalFiltered(), this.hasMore()));
+  readonly rangeLabel = computed(() => rangeLabelText(this.pagination(), this.hasMore()));
+
+  // La pagina pedida necesita casos que faltan cargar: se piden tandas hasta llenarla
+  private readonly needsBatch = computed(
+    () =>
+      this.loadState() === 'loaded' &&
+      !this.loadingMore() &&
+      !this.loadMoreError() &&
+      needsMoreBatch(this.cases().length, this.page(), this.pageSize(), this.hasMore()),
+  );
+  readonly filling = computed(() => this.loadState() === 'loaded' && (this.loadingMore() || this.needsBatch()));
+  // Siguiente: mas casos cargados, o interacciones en el servidor que pueden traer mas
+  readonly canGoNext = computed(() => this.effectivePage() < this.totalPages() || this.hasMore());
+  readonly canGoPrev = computed(() => this.page() > 1);
 
   private readonly hasServerFilters = computed(() => {
     const { status, category, issueKey } = this.serverFilters();
@@ -183,6 +183,8 @@ export class InteractionsComponent {
     if (this.loadState() === 'loading') return 'loading';
     if (this.loadState() === 'error') return 'error';
     if (this.items().length === 0) return this.hasServerFilters() ? 'no-results' : 'empty';
+    if (this.filling()) return 'filling';
+    if (this.loadMoreError()) return 'batch-error';
     if (this.cases().length === 0) return 'no-results';
     return 'loaded';
   });
@@ -205,11 +207,24 @@ export class InteractionsComponent {
         category: this.categoryFilter(),
         range: this.range(),
         // Hasta que cargan los datos no se sabe cuantas paginas hay: se conserva la pedida
-        page: this.loadState() === 'loaded' ? this.effectivePage() : this.page(),
+        page: this.loadState() === 'loaded' && !this.filling() && !this.loadMoreError() ? this.effectivePage() : this.page(),
         pageSize: this.pageSize(),
         expanded: this.knownExpandedCases(),
       });
       void this.router.navigate([], { relativeTo: this.route, queryParams, replaceUrl: true });
+    });
+
+    // Si la pagina pedida necesita mas casos, se pide la tanda siguiente; al
+    // llegar se vuelve a evaluar, asi que sigue hasta llenarla o hasta que no quede nada
+    effect(() => {
+      if (this.needsBatch()) untracked(() => this.loadMore());
+    });
+
+    // Con todo lo posible cargado, una pagina que quedo mas alla de la ultima vuelve a la ultima
+    effect(() => {
+      if (this.loadState() !== 'loaded' || this.filling() || this.loadMoreError()) return;
+      const lastPage = this.pagination().totalPages;
+      if (this.page() > lastPage) this.page.set(lastPage);
     });
 
     // Al abrir un caso marcado como posiblemente incompleto (tambien al
@@ -268,7 +283,7 @@ export class InteractionsComponent {
   }
 
   // Pide la tanda siguiente con los mismos filtros y la agrega a lo cargado:
-  // no toca la pagina ni los casos abiertos
+  // no toca los casos abiertos. Si falla, lo cargado se conserva y se puede reintentar.
   loadMore(): void {
     if (this.loadingMore() || !this.hasMore()) return;
     this.loadingMore.set(true);
@@ -358,13 +373,17 @@ export class InteractionsComponent {
   onPageSizeChange(size: number): void {
     this.pageSize.set(size);
     this.page.set(1);
+    this.loadMoreError.set(false);
   }
 
+  // Si la pagina pedida no llego a mostrarse (fallo una tanda), volver lleva a la ultima que se veia
   onPrevPage(): void {
-    if (this.effectivePage() > 1) this.page.set(this.effectivePage() - 1);
+    const lastPage = this.pagination().totalPages;
+    this.loadMoreError.set(false);
+    this.page.set(this.page() > lastPage ? lastPage : Math.max(1, this.page() - 1));
   }
 
   onNextPage(): void {
-    if (this.effectivePage() < this.totalPages()) this.page.set(this.effectivePage() + 1);
+    if (this.canGoNext()) this.page.set(this.effectivePage() + 1);
   }
 }

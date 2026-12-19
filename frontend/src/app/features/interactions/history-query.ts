@@ -20,15 +20,6 @@ export function issueKeyOf(term: string): string | null {
   return ISSUE_KEY_PATTERN.test(trimmed) ? trimmed.toUpperCase() : null;
 }
 
-// Un texto que no es una clave se busca en el asunto, solo entre lo cargado
-export function isSubjectSearch(term: string): boolean {
-  const trimmed = term.trim();
-  return trimmed !== '' && issueKeyOf(trimmed) === null;
-}
-
-export const SUBJECT_SEARCH_NOTE =
-  'La búsqueda por asunto solo mira las interacciones cargadas. Para un ticket específico, buscá por ID.';
-
 export function sameServerFilters(a: ServerFilters, b: ServerFilters): boolean {
   return (
     a.status === b.status &&
@@ -61,32 +52,14 @@ export function listParams(filters: ServerFilters, limit: number, offset: number
   };
 }
 
-export function remainingCount(loaded: number, total: number): number {
-  return Math.max(0, total - loaded);
-}
-
-// Texto del boton de la siguiente tanda; null si ya esta todo cargado
-export function loadMoreText(batch: number, loaded: number, total: number): string | null {
-  const remaining = remainingCount(loaded, total);
-  if (remaining === 0) return null;
-  return `Cargar ${Math.min(batch, remaining)} más (faltan ${remaining})`;
-}
-
 function casesWord(count: number): string {
   return count === 1 ? 'caso' : 'casos';
 }
 
-// Aviso de conteo: cases son los casos que se ven, loaded las interacciones
-// cargadas y total las que tiene el servidor con los filtros aplicados.
-export function countNoticeText(cases: number, loaded: number, total: number): string | null {
-  if (total <= loaded) return null;
-  return `Mostrando ${cases} ${casesWord(cases)} (${loaded} de ${total} interacciones cargadas)`;
-}
-
-// Mismo criterio que el aviso: si falta cargar, son los casos de lo cargado
-export function casesChipText(cases: number, loaded: number, total: number): string {
-  const word = casesWord(cases);
-  return total > loaded ? `${cases} ${word} ${cases === 1 ? 'cargado' : 'cargados'}` : `${cases} ${word}`;
+// Texto de casos con el mismo criterio para el chip y el paginador: mientras
+// queden interacciones sin cargar el numero es un piso, no el total.
+export function casesCountText(cases: number, hasMore: boolean): string {
+  return `${hasMore ? 'más de ' : ''}${cases} ${casesWord(cases)}`;
 }
 
 // Categorias que se pueden elegir: salen de los datos, pero con la lista ya

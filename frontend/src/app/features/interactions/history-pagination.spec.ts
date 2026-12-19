@@ -1,4 +1,4 @@
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, paginateCases, parsePageSize } from './history-pagination';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, needsMoreBatch, paginateCases, parsePageSize, rangeLabelText } from './history-pagination';
 
 const rows = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
@@ -81,5 +81,49 @@ describe('paginateCases', () => {
     paginateCases(original, 2, 10);
 
     expect(original).toEqual(rows(30));
+  });
+});
+
+describe('needsMoreBatch', () => {
+  it('pide otra tanda si la pagina pedida necesita casos que no estan y quedan en el servidor', () => {
+    expect(needsMoreBatch(40, 3, 20, true)).toBe(true);
+    expect(needsMoreBatch(59, 3, 20, true)).toBe(true);
+  });
+
+  it('no pide si los casos cargados alcanzan para llenar la pagina', () => {
+    expect(needsMoreBatch(60, 3, 20, true)).toBe(false);
+    expect(needsMoreBatch(194, 3, 50, true)).toBe(false);
+  });
+
+  it('no pide si no queda nada en el servidor, aunque la pagina no se llene', () => {
+    expect(needsMoreBatch(45, 3, 20, false)).toBe(false);
+    expect(needsMoreBatch(0, 1, 20, false)).toBe(false);
+  });
+
+  it('con pocos casos cargados sigue pidiendo hasta llenar la primera pagina', () => {
+    expect(needsMoreBatch(3, 1, 20, true)).toBe(true);
+    expect(needsMoreBatch(20, 1, 20, true)).toBe(false);
+  });
+
+  it('un tamano o pagina invalidos se tratan como los de siempre', () => {
+    expect(needsMoreBatch(10, 1, 15, true)).toBe(true);
+    expect(needsMoreBatch(20, 0, 20, true)).toBe(false);
+  });
+});
+
+describe('rangeLabelText', () => {
+  const page = { from: 21, to: 40, total: 194 };
+
+  it('con interacciones sin cargar dice "más de"', () => {
+    expect(rangeLabelText(page, true)).toBe('21-40 de más de 194 casos');
+  });
+
+  it('con todo cargado da el total', () => {
+    expect(rangeLabelText(page, false)).toBe('21-40 de 194 casos');
+    expect(rangeLabelText({ from: 1, to: 1, total: 1 }, false)).toBe('1-1 de 1 caso');
+  });
+
+  it('no usa rayas largas ni el separador prohibido', () => {
+    expect(rangeLabelText(page, true)).not.toMatch(/[\u2013\u2014\u00b7]/);
   });
 });

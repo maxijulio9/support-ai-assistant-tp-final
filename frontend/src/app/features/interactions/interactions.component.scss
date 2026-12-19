@@ -33,20 +33,6 @@
   margin-left: auto;
 }
 
-.interactions-truncated {
-  font: var(--app-text-subtitle);
-  color: var(--app-color-text-secondary);
-  margin: 0;
-}
-
-.interactions-load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--app-space-xs);
-}
-
 .interactions-table-wrapper {
   background-color: var(--mat-sys-surface);
   border-radius: var(--app-radius-lg);

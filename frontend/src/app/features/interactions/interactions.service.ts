@@ -25,8 +25,6 @@ export class InteractionsService {
   private readonly http = inject(HttpClient);
   private readonly apiConfig = inject(ApiConfiguration);
 
-  readonly historyLimit = HISTORY_LIMIT;
-
   // Una tanda de la lista: periodo, estado, categoria y ticket los filtra el
   // servidor, y offset es la cantidad ya cargada (0 la primera vez)
   listChunk(filters: ServerFilters, offset: number): Observable<InteractionsPage> {

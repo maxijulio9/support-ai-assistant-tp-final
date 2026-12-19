@@ -63,16 +63,8 @@
 
   </div>
 
-  @if (showSubjectNote()) {
-    <p class="interactions-truncated">{{ subjectSearchNote }}</p>
-  }
-
-  @if (limitNotice(); as notice) {
-    <p class="interactions-truncated">{{ notice }}</p>
-  }
-
-  @if (rowsState() === 'loading') {
-    <div class="interactions-table-wrapper">
+  @if (rowsState() === 'loading' || rowsState() === 'filling') {
+    <div class="interactions-table-wrapper" [attr.aria-busy]="true">
       <table class="interactions-table">
         <caption class="visually-hidden">Historial de solicitudes</caption>
         <thead>
@@ -106,6 +98,13 @@
     <p class="interactions-empty">No hay resultados para este filtro</p>
   }
 
+  @if (rowsState() === 'batch-error') {
+    <div class="interactions-error" role="alert">
+      <p>No se pudieron cargar más interacciones. Lo que ya estaba cargado se conserva.</p>
+      <button mat-button type="button" (click)="loadMore()">Reintentar</button>
+    </div>
+  }
+
   @if (rowsState() === 'error') {
     <div class="interactions-error" role="alert">
       <p>No se pudo cargar el historial. Intentá de nuevo.</p>
@@ -124,29 +123,19 @@
     />
   }
 
-  @if (loadState() === 'loaded' && loadMoreLabel(); as label) {
-    <div class="interactions-load-more">
-      <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">
-        {{ loadingMore() ? 'Cargando' : label }}
-      </button>
-      @if (loadMoreError()) {
-        <span class="interactions-truncated" role="alert">No se pudo cargar. Intentá de nuevo.</span>
-      }
-    </div>
-  }
-
   <div class="interactions-pagination">
     <span aria-live="polite">
       @if (rowsState() === 'loaded') {
-        {{ pagination().from }}-{{ pagination().to }} de {{ totalFiltered() }}
-        {{ totalFiltered() === 1 ? 'caso' : 'casos' }}
+        {{ rangeLabel() }}
+      } @else if (rowsState() === 'filling') {
+        Cargando casos
       }
     </span>
-    @if (rowsState() === 'loaded') {
+    @if (rowsState() === 'loaded' || rowsState() === 'filling' || rowsState() === 'batch-error') {
       <div class="interactions-pagination-buttons">
         <mat-form-field appearance="outline" class="interactions-page-size app-filter" subscriptSizing="dynamic">
           <mat-label>Casos por página</mat-label>
-          <mat-select panelClass="app-filter-panel" [value]="pageSize()" (selectionChange)="onPageSizeChange($event.value)">
+          <mat-select panelClass="app-filter-panel" [value]="pageSize()" [disabled]="filling()" (selectionChange)="onPageSizeChange($event.value)">
             @for (size of pageSizeOptions; track size) {
               <mat-option [value]="size">{{ size }}</mat-option>
             }
@@ -155,7 +144,7 @@
         <button
           mat-icon-button
           type="button"
-          [disabled]="effectivePage() <= 1"
+          [disabled]="filling() || !canGoPrev()"
           (click)="onPrevPage()"
           aria-label="Página anterior"
         >
@@ -164,7 +153,7 @@
         <button
           mat-icon-button
           type="button"
-          [disabled]="effectivePage() >= totalPages()"
+          [disabled]="filling() || rowsState() === 'batch-error' || !canGoNext()"
           (click)="onNextPage()"
           aria-label="Página siguiente"
         >

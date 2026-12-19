@@ -1,14 +1,9 @@
 import {
-  SUBJECT_SEARCH_NOTE,
   ServerFilters,
-  casesChipText,
-  countNoticeText,
-  isSubjectSearch,
+  casesCountText,
   issueKeyOf,
   listParams,
-  loadMoreText,
   mergeCategories,
-  remainingCount,
   sameServerFilters,
 } from './history-query';
 import { InteractionListItem } from '../../api/models/interaction-list-item';
@@ -28,23 +23,6 @@ describe('issueKeyOf', () => {
     expect(issueKeyOf('45')).toBeNull();
     expect(issueKeyOf('TF-45 vpn')).toBeNull();
     expect(issueKeyOf('no puedo entrar')).toBeNull();
-  });
-});
-
-describe('isSubjectSearch', () => {
-  it('es busqueda por asunto cuando hay texto que no es una clave', () => {
-    expect(isSubjectSearch('vpn')).toBe(true);
-    expect(isSubjectSearch('TF-')).toBe(true);
-  });
-
-  it('no lo es con el campo vacio ni con una clave', () => {
-    expect(isSubjectSearch('')).toBe(false);
-    expect(isSubjectSearch('   ')).toBe(false);
-    expect(isSubjectSearch('TF-45')).toBe(false);
-  });
-
-  it('la nota no usa rayas largas ni el separador prohibido', () => {
-    expect(SUBJECT_SEARCH_NOTE).not.toMatch(/[\u2013\u2014\u00b7/]/);
   });
 });
 
@@ -78,48 +56,16 @@ describe('sameServerFilters', () => {
   });
 });
 
-describe('carga de la siguiente tanda', () => {
-  it('cuenta lo que falta y nunca baja de cero', () => {
-    expect(remainingCount(200, 693)).toBe(493);
-    expect(remainingCount(200, 200)).toBe(0);
-    expect(remainingCount(250, 200)).toBe(0);
+describe('casesCountText', () => {
+  it('con todo cargado cuenta los casos', () => {
+    expect(casesCountText(194, false)).toBe('194 casos');
+    expect(casesCountText(1, false)).toBe('1 caso');
+    expect(casesCountText(0, false)).toBe('0 casos');
   });
 
-  it('el texto dice cuantas faltan y pide a lo sumo una tanda', () => {
-    expect(loadMoreText(200, 200, 693)).toBe('Cargar 200 más (faltan 493)');
-    expect(loadMoreText(200, 600, 693)).toBe('Cargar 93 más (faltan 93)');
-  });
-
-  it('sin interacciones pendientes no hay boton', () => {
-    expect(loadMoreText(200, 693, 693)).toBeNull();
-    expect(loadMoreText(200, 0, 0)).toBeNull();
-  });
-});
-
-describe('countNoticeText', () => {
-  it('dice de que es cada numero', () => {
-    expect(countNoticeText(194, 200, 693)).toBe('Mostrando 194 casos (200 de 693 interacciones cargadas)');
-  });
-
-  it('con un solo caso va en singular', () => {
-    expect(countNoticeText(1, 3, 10)).toBe('Mostrando 1 caso (3 de 10 interacciones cargadas)');
-  });
-
-  it('no avisa si ya esta todo cargado', () => {
-    expect(countNoticeText(194, 693, 693)).toBeNull();
-    expect(countNoticeText(0, 0, 0)).toBeNull();
-  });
-});
-
-describe('casesChipText', () => {
-  it('sin pendientes cuenta casos', () => {
-    expect(casesChipText(194, 693, 693)).toBe('194 casos');
-    expect(casesChipText(1, 1, 1)).toBe('1 caso');
-  });
-
-  it('con pendientes aclara que son los cargados', () => {
-    expect(casesChipText(194, 200, 693)).toBe('194 casos cargados');
-    expect(casesChipText(1, 3, 10)).toBe('1 caso cargado');
+  it('con interacciones sin cargar dice que son mas de los cargados', () => {
+    expect(casesCountText(194, true)).toBe('más de 194 casos');
+    expect(casesCountText(1, true)).toBe('más de 1 caso');
   });
 });
 
