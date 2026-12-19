@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DecimalPipe } from '@angular/common';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatIconModule } from '@angular/material/icon';
 import { AuthService } from '../../core/auth/auth.service';
 import { DashboardService } from './dashboard.service';
@@ -14,7 +16,18 @@ import {
   isCategoryListFoldable,
   visibleCategoryRows,
 } from './category-list';
-import { computePeriodRanges, PeriodOption, periodRangeLabel } from './period';
+import {
+  DayRange,
+  METRICS_TIMEZONE,
+  PeriodOption,
+  checkCustomRange,
+  computePeriodRanges,
+  dayRangeLabel,
+  parseIsoDateLocal,
+  periodRangeLabel,
+  previousCalendarDayRange,
+} from './period';
+import { historyLinkParams, parsePeriodParams, periodDays, serializePeriodParams } from './period-url';
 import { AutoPublishEvolutionComponent } from './auto-publish-evolution.component';
 import { DecisionsDonutComponent, DonutSegment } from './decisions-donut.component';
 import { OTHER_SEGMENT_KEY } from '../../shared/decision-colors';
@@ -46,7 +59,7 @@ const DECISION_COUNT_FIELD: Record<string, keyof MetricsSummaryResponse> = {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [InfoHintComponent, DecimalPipe, RouterLink, MatButtonModule, MatIconModule, DecisionsDonutComponent, AutoPublishEvolutionComponent, DecisionChipComponent],
+  imports: [InfoHintComponent, DecimalPipe, RouterLink, ReactiveFormsModule, MatButtonModule, MatDatepickerModule, MatIconModule, DecisionsDonutComponent, AutoPublishEvolutionComponent, DecisionChipComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,13 +69,25 @@ export class DashboardComponent {
   private readonly authService = inject(AuthService);
   private readonly dashboardService = inject(DashboardService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
+  // El periodo vive en la URL: al volver del detalle o con atras se restaura; lo invalido cae a 30 dias
+  private readonly initialPeriod = parsePeriodParams(this.route.snapshot.queryParamMap);
 
   readonly periodOptions: { value: PeriodOption; label: string }[] = [
     { value: 'today', label: 'Hoy' },
     { value: '7d', label: '7 días' },
     { value: '30d', label: '30 días' },
   ];
-  readonly periodOption = signal<PeriodOption>('30d');
+  readonly periodOption = signal<PeriodOption>(this.initialPeriod.option);
+  // Rango elegido en el calendario: si hay, es el periodo activo y ningun boton queda marcado
+  readonly customRange = signal<DayRange | null>(this.initialPeriod.custom);
+  readonly customRangeError = signal<string | null>(null);
+  // No se pueden elegir dias futuros
+  readonly today = new Date();
+  readonly rangeStart = new FormControl<Date | null>(null);
+  readonly rangeEnd = new FormControl<Date | null>(null);
   readonly state = signal<DashboardState>('loading');
   readonly pendingReviewLimit = this.dashboardService.pendingReviewLimit;
 
@@ -81,7 +106,14 @@ export class DashboardComponent {
   });
 
   // Rango real del periodo activo, no el mes en curso
-  readonly periodLabel = computed(() => periodRangeLabel(this.periodOption()));
+  private readonly periodState = computed(() => ({ option: this.periodOption(), custom: this.customRange() }));
+  // Dias del periodo activo: los usan la evolucion, las categorias y la actividad reciente
+  readonly periodDays = computed(() => periodDays(this.periodState()));
+  readonly historyParams = computed(() => historyLinkParams(this.periodState()));
+  readonly periodLabel = computed(() => {
+    const custom = this.customRange();
+    return custom ? dayRangeLabel(custom) : periodRangeLabel(this.periodOption());
+  });
 
   // --- Banner de revision ---
   readonly pendingReviewCount = computed(() => this.pendingReview().length);
@@ -169,13 +201,49 @@ export class DashboardComponent {
   readonly relativeTime = formatRelativeTime;
 
   constructor() {
+    this.syncRangeControls();
     this.loadAll();
+
+    // Cada cambio de periodo se escribe en la URL sin sumar entradas al historial del navegador
+    effect(() => {
+      const queryParams = serializePeriodParams(this.periodState());
+      void this.router.navigate([], { relativeTo: this.route, queryParams, replaceUrl: true });
+    });
   }
 
   setPeriod(option: PeriodOption): void {
-    if (this.periodOption() === option) return;
+    this.customRangeError.set(null);
+    if (this.customRange() === null && this.periodOption() === option) return;
+    this.customRange.set(null);
+    this.clearRangeControls();
     this.periodOption.set(option);
     this.loadAll();
+  }
+
+  // Se dispara al cerrar el calendario (con el rango completo o sin completar):
+  // sin los dos extremos no se hace nada, y un rango que no vale se descarta con su motivo
+  onCustomRangeClosed(): void {
+    const { range, error } = checkCustomRange(this.rangeStart.value, this.rangeEnd.value, this.today);
+    this.customRangeError.set(error);
+    if (range === null) {
+      if (error !== null) this.syncRangeControls();
+      return;
+    }
+    const current = this.customRange();
+    if (current?.from === range.from && current?.to === range.to) return;
+    this.customRange.set(range);
+    this.loadAll();
+  }
+
+  private syncRangeControls(): void {
+    const range = this.customRange();
+    this.rangeStart.setValue(range ? parseIsoDateLocal(range.from) : null, { emitEvent: false });
+    this.rangeEnd.setValue(range ? parseIsoDateLocal(range.to) : null, { emitEvent: false });
+  }
+
+  private clearRangeControls(): void {
+    this.rangeStart.setValue(null, { emitEvent: false });
+    this.rangeEnd.setValue(null, { emitEvent: false });
   }
 
   retry(): void {
@@ -184,10 +252,16 @@ export class DashboardComponent {
 
   private loadAll(): void {
     this.state.set('loading');
-    const { current, previous } = computePeriodRanges(this.periodOption());
+    const custom = this.customRange();
+    // Con rango del calendario se piden dias con la zona horaria, igual que Metricas; con los botones, como siempre
+    const { current, previous } = custom
+      ? { current: custom, previous: previousCalendarDayRange(custom) }
+      : computePeriodRanges(this.periodOption());
+    const tz = custom ? METRICS_TIMEZONE : undefined;
+    const days = this.periodDays();
 
     this.dashboardService
-      .getSummary(current.from, current.to)
+      .getSummary(current.from, current.to, tz)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (summary) => {
@@ -205,7 +279,7 @@ export class DashboardComponent {
     // KPI se muestra sin delta, no bloquea el resto de la pantalla.
     this.previousSummary.set(null);
     this.dashboardService
-      .getSummary(previous.from, previous.to)
+      .getSummary(previous.from, previous.to, tz)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (summary) => this.previousSummary.set(summary),
@@ -213,7 +287,7 @@ export class DashboardComponent {
       });
 
     this.dashboardService
-      .getByCategory()
+      .getByCategory(days)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (categories) => this.byCategory.set(categories),
@@ -229,7 +303,7 @@ export class DashboardComponent {
       });
 
     this.dashboardService
-      .listRecent()
+      .listRecent(days)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (items) => this.recentActivity.set(items),

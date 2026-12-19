@@ -8,6 +8,8 @@ import { listInteractionsApiInteractionsGet } from '../../api/fn/internal-api/li
 import { MetricsSummaryResponse } from '../../api/models/metrics-summary-response';
 import { CategoryMetric } from '../../api/models/category-metric';
 import { InteractionListItem } from '../../api/models/interaction-list-item';
+import { DayRange, METRICS_TIMEZONE } from './period';
+import { rangeApiParams } from '../interactions/history-range';
 
 // Decision que marca una interaccion pendiente de revision humana.
 // Confirmado en el backend: backend/app/modules/response_generator/schemas.py:9
@@ -27,15 +29,21 @@ export class DashboardService {
 
   readonly pendingReviewLimit = PENDING_REVIEW_LIMIT;
 
-  getSummary(fromDate: string, toDate: string): Observable<MetricsSummaryResponse> {
+  // Los botones mandan instantes; un rango de dias (AAAA-MM-DD) va con la zona horaria, como en Metricas
+  getSummary(fromDate: string, toDate: string, tz?: string): Observable<MetricsSummaryResponse> {
     return getMetricsSummaryApiMetricsSummaryGet(this.http, this.apiConfig.rootUrl, {
       from_date: fromDate,
       to_date: toDate,
+      ...(tz ? { tz } : {}),
     }).pipe(map((response) => response.body));
   }
 
-  getByCategory(): Observable<CategoryMetric[]> {
-    return getMetricsByCategoryApiMetricsByCategoryGet(this.http, this.apiConfig.rootUrl, {}).pipe(
+  getByCategory(range: DayRange): Observable<CategoryMetric[]> {
+    return getMetricsByCategoryApiMetricsByCategoryGet(this.http, this.apiConfig.rootUrl, {
+      from_date: range.from,
+      to_date: range.to,
+      tz: METRICS_TIMEZONE,
+    }).pipe(
       map((response) => response.body.categories),
     );
   }
@@ -48,8 +56,10 @@ export class DashboardService {
     }).pipe(map((response) => response.body.interactions));
   }
 
-  listRecent(): Observable<InteractionListItem[]> {
+  // Las ultimas del periodo, con los dias argentinos que usa Historial
+  listRecent(range: DayRange): Observable<InteractionListItem[]> {
     return listInteractionsApiInteractionsGet(this.http, this.apiConfig.rootUrl, {
+      ...rangeApiParams(range),
       limit: RECENT_ACTIVITY_LIMIT,
       offset: 0,
     }).pipe(map((response) => response.body.interactions));

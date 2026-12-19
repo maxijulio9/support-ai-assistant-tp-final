@@ -1,25 +1,24 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Subject, catchError, map, startWith, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, map, switchMap } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { NgxEchartsDirective } from 'ngx-echarts';
 import type { EChartsCoreOption } from 'echarts/core';
 import { resolveThemeColor } from '../../shared/decision-colors';
 import { MetricsService } from '../metrics/metrics.service';
-import { METRICS_TIMEZONE } from './period';
+import { DayRange, METRICS_TIMEZONE } from './period';
 import {
-  DEFAULT_EVOLUTION_DAYS,
-  EVOLUTION_DAY_OPTIONS,
-  EvolutionDays,
   EvolutionPoint,
-  buildEvolutionPoints,
-  evolutionRange,
-  evolutionSummary,
-  dayTooltip,
+  axisLabelInterval,
+  buildEvolutionSeries,
+  evolutionGranularity,
   evolutionHeadline,
   evolutionPeriod,
+  evolutionSubtitle,
+  evolutionSummary,
   hasEvolutionData,
+  isSingleDay,
+  pointTooltip,
 } from './auto-publish-evolution';
 import { InfoHintComponent } from '../../shared/info-hint/info-hint.component';
 import { DASHBOARD_CHART_HELP } from '../../shared/help-texts';
@@ -31,7 +30,7 @@ const AXIS_FONT_SIZE = 14;
 @Component({
   selector: 'app-auto-publish-evolution',
   standalone: true,
-  imports: [InfoHintComponent, MatButtonModule, MatButtonToggleModule, NgxEchartsDirective],
+  imports: [InfoHintComponent, MatButtonModule, NgxEchartsDirective],
   templateUrl: './auto-publish-evolution.component.html',
   styleUrl: './auto-publish-evolution.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -41,14 +40,17 @@ export class AutoPublishEvolutionComponent {
   private readonly metricsService = inject(MetricsService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly dayOptions = EVOLUTION_DAY_OPTIONS;
-  // Independiente del selector de periodo del encabezado de Inicio
-  readonly days = signal<EvolutionDays>(DEFAULT_EVOLUTION_DAYS);
+  // Dias del periodo de Inicio: la evolucion no tiene selector propio
+  readonly range = input.required<DayRange>();
   readonly state = signal<EvolutionState>('loading');
   readonly points = signal<EvolutionPoint[]>([]);
 
-  readonly summary = computed(() => evolutionSummary(this.points()));
-  readonly headline = computed(() => evolutionHeadline(evolutionPeriod(this.points()), this.days()));
+  readonly singleDay = computed(() => isSingleDay(this.range()));
+  // Con mas de 90 dias las barras serian demasiadas: se agrupa por semana
+  readonly granularity = computed(() => evolutionGranularity(this.range()));
+  readonly subtitle = computed(() => evolutionSubtitle(this.granularity()));
+  readonly summary = computed(() => evolutionSummary(this.points(), this.granularity()));
+  readonly headline = computed(() => evolutionHeadline(evolutionPeriod(this.points())));
 
   // El tema esta fijo en claro hoy; este contador deja listo el recalculo de
   // colores para cuando cambie el esquema del sistema (igual que el donut).
@@ -58,7 +60,6 @@ export class AutoPublishEvolutionComponent {
   readonly options = computed<EChartsCoreOption>(() => {
     this.colorSchemeTick();
     const points = this.points();
-    const days = this.days();
     const line = resolveThemeColor('--app-chart-line');
     const neutral = resolveThemeColor('--app-chart-neutral');
     const edge = resolveThemeColor('--app-color-text-secondary');
@@ -77,7 +78,7 @@ export class AutoPublishEvolutionComponent {
         formatter: (params: unknown) => {
           const first = Array.isArray(params) ? (params[0] as { dataIndex?: number } | undefined) : undefined;
           const point = first?.dataIndex === undefined ? undefined : points[first.dataIndex];
-          return point ? dayTooltip(point) : '';
+          return point ? pointTooltip(point) : '';
         },
       },
       grid: { left: 40, right: 8, top: 16, bottom: 32, containLabel: false },
@@ -85,8 +86,7 @@ export class AutoPublishEvolutionComponent {
         type: 'category',
         data: points.map((point) => point.label),
         axisTick: { show: false },
-        // Con 30 dias se muestra una etiqueta cada 5 para que no se pisen
-        axisLabel: { color: edge, fontSize: AXIS_FONT_SIZE, hideOverlap: true, interval: days === 30 ? 4 : 0 },
+        axisLabel: { color: edge, fontSize: AXIS_FONT_SIZE, hideOverlap: true, interval: axisLabelInterval(points.length) },
       },
       yAxis: {
         type: 'value',
@@ -129,14 +129,21 @@ export class AutoPublishEvolutionComponent {
       this.destroyRef.onDestroy(() => media.removeEventListener('change', onChange));
     }
 
+    // Cada cambio del periodo de Inicio pide la serie de nuevo
+    effect(() => {
+      this.range();
+      this.request$.next();
+    });
+
     this.request$
       .pipe(
-        startWith(undefined),
         switchMap(() => {
+          const range = this.range();
+          // Un dia solo no tiene evolucion: no se pide nada
+          if (isSingleDay(range)) return EMPTY;
           this.state.set('loading');
-          const range = evolutionRange(this.days());
           return this.metricsService.getDaily(range.from, range.to, METRICS_TIMEZONE).pipe(
-            map((days) => buildEvolutionPoints(range, days)),
+            map((days) => buildEvolutionSeries(range, days)),
             catchError(() => {
               this.points.set([]);
               this.state.set('error');
@@ -150,12 +157,6 @@ export class AutoPublishEvolutionComponent {
         this.points.set(points);
         this.state.set(hasEvolutionData(points) ? 'loaded' : 'empty');
       });
-  }
-
-  setDays(days: EvolutionDays): void {
-    if (this.days() === days) return;
-    this.days.set(days);
-    this.request$.next();
   }
 
   retry(): void {

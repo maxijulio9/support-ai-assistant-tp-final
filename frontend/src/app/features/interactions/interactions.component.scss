@@ -75,6 +75,18 @@
   text-align: center;
 }
 
+// Mismo ancho que la columna del boton de la tabla de casos, para que los encabezados no se corran
+.interactions-table .interactions-toggle-cell {
+  width: 48px;
+  padding-right: 0;
+}
+
+// Tanda en curso: se ve la ultima pagina atenuada y sin clics
+.interactions-stale {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .interactions-skeleton-bar {
   display: block;
   height: 20px;

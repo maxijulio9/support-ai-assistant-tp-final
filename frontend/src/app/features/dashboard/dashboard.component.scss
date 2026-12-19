@@ -21,6 +21,26 @@
   font-weight: 700;
 }
 
+.dashboard-period-custom {
+  position: relative;
+}
+
+// El calendario se ancla a este campo: queda debajo del boton, sin altura ni
+// clics, solo para darle al calendario de donde abrirse
+.dashboard-period-range-input {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dashboard-period-error {
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-error);
+}
+
 .dashboard-period button mat-icon {
   width: 18px;
   height: 18px;
@@ -30,6 +50,7 @@
 
 .dashboard-period-label,
 .dashboard-card-subtitle,
+.dashboard-kpi-note,
 .dashboard-kpi-label {
   font: var(--mat-sys-body-medium);
   color: var(--app-color-text-secondary);

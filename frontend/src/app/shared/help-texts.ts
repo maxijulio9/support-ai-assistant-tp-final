@@ -78,7 +78,7 @@ export const METRICS_CHART_HELP = {
 export const DASHBOARD_CHART_HELP = {
   autoPublishEvolution: {
     title: 'Evolución de la resolución automática',
-    text: 'Solicitudes de cada día y cuántas resolvió el sistema solo, sin intervención de una persona. Los días sin solicitudes quedan en blanco. Podés alternar entre los últimos 7 y 30 días.',
+    text: 'Solicitudes de cada día y cuántas resolvió el sistema solo, sin intervención de una persona. Sigue el período elegido arriba y, si es de más de 90 días, se agrupa por semana, de lunes a domingo. Los días sin solicitudes quedan en blanco.',
   },
   decisions: {
     title: 'Distribución de decisiones',

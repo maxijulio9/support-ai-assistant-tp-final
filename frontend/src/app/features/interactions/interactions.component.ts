@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -8,10 +8,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { InteractionsService } from './interactions.service';
 import { STATUS_FILTER_OPTIONS } from './interaction-status';
-import { buildCases, filterInteractions, mergeInteractions, unresolvedIncompleteKeys } from './case-grouping';
+import { CaseGroup, buildCases, filterInteractions, mergeInteractions, unresolvedIncompleteKeys } from './case-grouping';
 import { HistoryExportComponent } from './history-export/history-export.component';
 import { CaseTableComponent } from './case-table/case-table.component';
 import { PAGE_SIZE_OPTIONS, needsMoreBatch, paginateCases, rangeLabelText } from './history-pagination';
@@ -35,6 +36,7 @@ export type RowsState = 'loading' | 'filling' | 'empty' | 'no-results' | 'error'
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatProgressBarModule,
     MatSelectModule,
     CaseTableComponent,
     HistoryExportComponent,
@@ -155,6 +157,12 @@ export class InteractionsComponent {
   // de paginacion.
   readonly pagination = computed(() => paginateCases(this.cases(), this.page(), this.pageSize()));
   readonly pageItems = computed(() => this.pagination().items);
+  // La ultima pagina que se mostro: mientras se piden tandas se sigue viendo, atenuada,
+  // para que la tabla y sus encabezados no cambien de lugar con el indicador de carga
+  readonly shownCases = linkedSignal<{ loaded: boolean; items: CaseGroup[] }, CaseGroup[]>({
+    source: () => ({ loaded: this.rowsState() === 'loaded', items: this.pageItems() }),
+    computation: (source, previous) => (source.loaded ? source.items : (previous?.value ?? [])),
+  });
   readonly effectivePage = computed(() => this.pagination().page);
   readonly totalPages = computed(() => this.pagination().totalPages);
 

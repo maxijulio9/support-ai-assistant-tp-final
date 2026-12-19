@@ -1,5 +1,10 @@
 import {
+  CUSTOM_RANGE_FUTURE,
+  CUSTOM_RANGE_TOO_LONG,
+  checkCustomRange,
   computePeriodRanges,
+  dayRangeLabel,
+  presetDayRange,
   daysInRange,
   parseIsoDateLocal,
   periodRangeLabel,
@@ -226,5 +231,79 @@ describe('periodRangeLabel', () => {
 
   it('no depende de la hora del dia', () => {
     expect(periodRangeLabel('7d', new Date(2026, 10, 6, 0, 1))).toBe(periodRangeLabel('7d', new Date(2026, 10, 6, 23, 59)));
+  });
+});
+
+describe('presetDayRange', () => {
+  const now = new Date(2026, 11, 19, 15, 30);
+
+  it('hoy es solo el dia de hoy', () => {
+    expect(presetDayRange('today', now)).toEqual({ from: '2026-12-19', to: '2026-12-19' });
+  });
+
+  it('7 y 30 dias terminan hoy y cuentan hoy', () => {
+    expect(presetDayRange('7d', now)).toEqual({ from: '2026-12-13', to: '2026-12-19' });
+    expect(presetDayRange('30d', now)).toEqual({ from: '2026-11-20', to: '2026-12-19' });
+  });
+
+  it('coincide con los dias del texto del periodo', () => {
+    expect(daysInRange(presetDayRange('7d', now))).toBe(7);
+    expect(daysInRange(presetDayRange('30d', now))).toBe(30);
+  });
+});
+
+describe('checkCustomRange', () => {
+  const now = new Date(2026, 11, 19, 15, 30);
+  const day = (year: number, month: number, date: number) => new Date(year, month - 1, date);
+
+  it('un rango valido devuelve los dias', () => {
+    expect(checkCustomRange(day(2026, 11, 1), day(2026, 12, 19), now)).toEqual({
+      range: { from: '2026-11-01', to: '2026-12-19' },
+      error: null,
+    });
+  });
+
+  it('sin los dos extremos no hay rango ni error', () => {
+    expect(checkCustomRange(day(2026, 11, 1), null, now)).toEqual({ range: null, error: null });
+    expect(checkCustomRange(null, null, now)).toEqual({ range: null, error: null });
+  });
+
+  it('un solo dia vale', () => {
+    expect(checkCustomRange(day(2026, 12, 19), day(2026, 12, 19), now).range).toEqual({ from: '2026-12-19', to: '2026-12-19' });
+  });
+
+  it('no acepta fechas futuras', () => {
+    expect(checkCustomRange(day(2026, 12, 1), day(2026, 12, 20), now)).toEqual({ range: null, error: CUSTOM_RANGE_FUTURE });
+  });
+
+  it('acepta 365 dias y rechaza 366', () => {
+    expect(checkCustomRange(day(2025, 12, 20), day(2026, 12, 19), now).range).not.toBeNull();
+    expect(checkCustomRange(day(2025, 12, 19), day(2026, 12, 19), now)).toEqual({ range: null, error: CUSTOM_RANGE_TOO_LONG });
+  });
+
+  it('desde posterior a hasta o una fecha invalida se ignoran sin error', () => {
+    expect(checkCustomRange(day(2026, 12, 10), day(2026, 12, 1), now)).toEqual({ range: null, error: null });
+    expect(checkCustomRange(new Date(Number.NaN), day(2026, 12, 1), now)).toEqual({ range: null, error: null });
+  });
+
+  it('los mensajes no usan rayas largas ni el separador prohibido', () => {
+    expect(`${CUSTOM_RANGE_FUTURE}${CUSTOM_RANGE_TOO_LONG}`).not.toMatch(/[\u2013\u2014\u00b7]/);
+  });
+});
+
+describe('dayRangeLabel', () => {
+  const now = new Date(2026, 11, 19, 15, 30);
+
+  it('un rango del anio en curso va sin anio', () => {
+    expect(dayRangeLabel({ from: '2026-11-01', to: '2026-12-19' }, now)).toMatch(/^1 nov\.? al 19 dic\.?$/);
+  });
+
+  it('un solo dia muestra solo ese dia', () => {
+    expect(dayRangeLabel({ from: '2026-11-06', to: '2026-11-06' }, now)).toMatch(/^6 nov\.?$/);
+  });
+
+  it('si cruza de anio o no es del anio en curso incluye el anio', () => {
+    expect(dayRangeLabel({ from: '2025-12-20', to: '2026-12-19' }, now)).toContain('2025');
+    expect(dayRangeLabel({ from: '2025-03-01', to: '2025-04-01' }, now)).toContain('2025');
   });
 });

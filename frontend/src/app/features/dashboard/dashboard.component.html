@@ -15,17 +15,40 @@
       <button
         mat-stroked-button
         type="button"
-        [class.is-active]="periodOption() === option.value"
-        [attr.aria-pressed]="periodOption() === option.value"
+        [class.is-active]="!customRange() && periodOption() === option.value"
+        [attr.aria-pressed]="!customRange() && periodOption() === option.value"
         (click)="setPeriod(option.value)"
       >
-        @if (periodOption() === option.value) {
+        @if (!customRange() && periodOption() === option.value) {
           <mat-icon aria-hidden="true">check</mat-icon>
         }
         {{ option.label }}
       </button>
     }
+    <span class="dashboard-period-custom">
+      <button
+        mat-stroked-button
+        type="button"
+        [class.is-active]="customRange() !== null"
+        [attr.aria-pressed]="customRange() !== null"
+        (click)="picker.open()"
+      >
+        @if (customRange()) {
+          <mat-icon aria-hidden="true">check</mat-icon>
+        }
+        Personalizado
+      </button>
+      <!-- Solo da el calendario: el rango se elige ahi y se muestra en el texto de al lado -->
+      <mat-date-range-input class="dashboard-period-range-input" [rangePicker]="picker" [max]="today" aria-hidden="true">
+        <input matStartDate [formControl]="rangeStart" tabindex="-1" aria-label="Inicio del rango" />
+        <input matEndDate [formControl]="rangeEnd" tabindex="-1" aria-label="Fin del rango" />
+      </mat-date-range-input>
+      <mat-date-range-picker #picker (closed)="onCustomRangeClosed()"></mat-date-range-picker>
+    </span>
     <span class="dashboard-period-label">{{ periodLabel() }}</span>
+    @if (customRangeError(); as error) {
+      <span class="dashboard-period-error" role="alert">{{ error }}</span>
+    }
   </div>
 
   @if (state() === 'loading') {
@@ -108,6 +131,7 @@
       <div class="dashboard-card dashboard-kpi">
         <p class="dashboard-kpi-label">En revisión ahora</p>
         <p class="dashboard-kpi-value">{{ pendingReviewCount() | number }}</p>
+        <p class="dashboard-kpi-note">Cola actual, no depende del período</p>
         <!-- Sin delta: es un conteo en vivo (igual al banner), no hay un
              "anterior" period-scoped comparable sin inventar un dato. -->
       </div>
@@ -140,10 +164,10 @@
     <div class="dashboard-main">
       <div class="dashboard-card dashboard-activity">
         <h2>Actividad reciente</h2>
-        <p class="dashboard-card-subtitle">Últimas solicitudes procesadas</p>
+        <p class="dashboard-card-subtitle">Últimas solicitudes del período</p>
 
         @if (recentActivity().length === 0) {
-          <p class="dashboard-activity-empty">Todavía no hay actividad para mostrar.</p>
+          <p class="dashboard-activity-empty">No hay actividad en este período.</p>
         } @else {
           <div class="dashboard-activity-table-wrapper">
             <table class="dashboard-activity-table">
@@ -186,7 +210,7 @@
         }
 
         <div class="dashboard-activity-footer">
-          <a routerLink="/interactions">Ver todo el historial</a>
+          <a routerLink="/interactions" [queryParams]="historyParams()">Ver todo el historial</a>
           @if (lastUpdatedAt()) {
             <span>Actualizado {{ relativeTime(lastUpdatedAt()) }}</span>
           }
@@ -202,7 +226,7 @@
         <app-decisions-donut [segments]="donutSegments()" [total]="totalInteractions() ?? 0" />
       </div>
 
-      <app-auto-publish-evolution class="dashboard-evolution" />
+      <app-auto-publish-evolution class="dashboard-evolution" [range]="periodDays()" />
 
       <div class="dashboard-card dashboard-categories">
         <div class="app-title-row">

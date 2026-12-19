@@ -139,3 +139,53 @@ export function previousCalendarDayRange(current: DayRange): DayRange {
 
   return { from: toIsoDate(from), to: toIsoDate(to) };
 }
+
+// --- Rango personalizado de Inicio ---
+
+export const MAX_CUSTOM_RANGE_DAYS = 365;
+export const CUSTOM_RANGE_TOO_LONG = `El rango puede ser de hasta ${MAX_CUSTOM_RANGE_DAYS} días`;
+export const CUSTOM_RANGE_FUTURE = 'No se pueden elegir fechas futuras';
+
+// Dias calendario del periodo de los botones, terminando hoy (7 dias son hoy
+// y los 6 anteriores): los mismos que muestra periodRangeLabel. Es el rango
+// que se pide a las categorias, que se piden por dia y no por instante.
+export function presetDayRange(option: PeriodOption, now: Date = new Date()): DayRange {
+  const days = option === 'today' ? 1 : option === '7d' ? 7 : 30;
+  return {
+    from: toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1))),
+    to: toIsoDate(now),
+  };
+}
+
+// Resultado de validar lo que eligio la persona en el calendario. Sin los
+// dos extremos todavia no hay nada que validar (error null); un rango que no
+// vale trae el motivo para mostrarlo.
+export type CustomRangeCheck = { range: DayRange; error: null } | { range: null; error: string | null };
+
+export function checkCustomRange(start: Date | null, end: Date | null, now: Date = new Date()): CustomRangeCheck {
+  if (!start || !end) return { range: null, error: null };
+  return checkDayRange({ from: toIsoDate(start), to: toIsoDate(end) }, now);
+}
+
+// Lo mismo para un rango ya en dias, como el que viene de la URL
+export function checkDayRange(range: DayRange, now: Date = new Date()): CustomRangeCheck {
+  if (!isValidIsoDate(range.from) || !isValidIsoDate(range.to) || range.from > range.to) {
+    return { range: null, error: null };
+  }
+  if (range.to > toIsoDate(now)) return { range: null, error: CUSTOM_RANGE_FUTURE };
+  if (daysInRange(range) > MAX_CUSTOM_RANGE_DAYS) return { range: null, error: CUSTOM_RANGE_TOO_LONG };
+  return { range, error: null };
+}
+
+// "1 nov al 19 dic", o solo "6 nov" si es un dia. Con un rango que cruza de
+// anio, o que no termina en el anio en curso, se incluye el anio.
+export function dayRangeLabel(range: DayRange, now: Date = new Date()): string {
+  const start = parseIsoDateLocal(range.from);
+  const end = parseIsoDateLocal(range.to);
+  if (range.from === range.to) {
+    return (end.getFullYear() === now.getFullYear() ? SHORT_DAY : SHORT_DAY_YEAR).format(end);
+  }
+  const withYear = start.getFullYear() !== end.getFullYear() || end.getFullYear() !== now.getFullYear();
+  const format = withYear ? SHORT_DAY_YEAR : SHORT_DAY;
+  return `${format.format(start)} al ${format.format(end)}`;
+}
