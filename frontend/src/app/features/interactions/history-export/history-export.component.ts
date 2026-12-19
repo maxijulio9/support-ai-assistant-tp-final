@@ -8,6 +8,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { Observable, Subscription, from, map, of, switchMap } from 'rxjs';
 import { InteractionFilters } from '../case-grouping';
 import { HistoryRange } from '../history-range';
+import { issueKeyOf } from '../history-query';
 import { InteractionsService } from '../interactions.service';
 import {
   buildExportRows,
@@ -67,7 +68,7 @@ export class HistoryExportComponent {
     // Con o sin rango se piden todas las paginas hasta el tope, no solo lo cargado
     const collection$: Observable<ExportCollection> = collectExportItems(
       (offset, limit) =>
-        this.interactionsService.listPage({ range, status: filters.status, category: filters.category, limit, offset }),
+        this.interactionsService.listPage({ range, status: filters.status, category: filters.category, issueKey: issueKeyOf(filters.term), limit, offset }),
       filters,
     );
 

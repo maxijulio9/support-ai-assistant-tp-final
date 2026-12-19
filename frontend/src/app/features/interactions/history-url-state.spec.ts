@@ -2,7 +2,6 @@ import {
   EMPTY_HISTORY_VIEW,
   HistoryViewState,
   parseHistoryParams,
-  sanitizeCategory,
   serializeHistoryParams,
   toggleExpanded,
 } from './history-url-state';
@@ -144,14 +143,6 @@ describe('rango de fechas en la URL', () => {
     expect(written['hasta']).toBe('2026-11-05');
     expect(serializeHistoryParams(EMPTY_HISTORY_VIEW)['desde']).toBeNull();
     expect(serializeHistoryParams(EMPTY_HISTORY_VIEW)['hasta']).toBeNull();
-  });
-});
-
-describe('sanitizeCategory', () => {
-  it('conserva una categoria que existe y descarta la que no', () => {
-    expect(sanitizeCategory('Red', ['Acceso', 'Red'])).toBe('Red');
-    expect(sanitizeCategory('Otra', ['Acceso', 'Red'])).toBeNull();
-    expect(sanitizeCategory(null, ['Acceso'])).toBeNull();
   });
 });
 

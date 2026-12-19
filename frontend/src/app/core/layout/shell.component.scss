@@ -118,10 +118,6 @@
   flex-shrink: 0;
   width: var(--app-brand-size);
   height: var(--app-brand-size);
-  box-sizing: border-box;
-  padding: 3px;
-  border-radius: var(--app-radius-sm);
-  background-color: var(--mat-sys-inverse-on-surface);
   object-fit: contain;
 }
 

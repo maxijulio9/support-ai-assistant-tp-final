@@ -11,11 +11,22 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { InteractionsService } from './interactions.service';
 import { STATUS_FILTER_OPTIONS } from './interaction-status';
-import { buildCases, filterInteractions, limitNoticeText, mergeInteractions, unresolvedIncompleteKeys } from './case-grouping';
+import { buildCases, filterInteractions, mergeInteractions, unresolvedIncompleteKeys } from './case-grouping';
 import { HistoryExportComponent } from './history-export/history-export.component';
 import { CaseTableComponent } from './case-table/case-table.component';
 import { PAGE_SIZE_OPTIONS, paginateCases } from './history-pagination';
-import { parseHistoryParams, sanitizeCategory, serializeHistoryParams, toggleExpanded } from './history-url-state';
+import { parseHistoryParams, serializeHistoryParams, toggleExpanded } from './history-url-state';
+import {
+  SUBJECT_SEARCH_NOTE,
+  ServerFilters,
+  casesChipText,
+  countNoticeText,
+  isSubjectSearch,
+  issueKeyOf,
+  loadMoreText,
+  mergeCategories,
+  sameServerFilters,
+} from './history-query';
 import { HistoryRange, resolveHistoryRange } from './history-range';
 import { parseIsoDateLocal, toIsoDate } from '../dashboard/period';
 import { InteractionListItem } from '../../api/models/interaction-list-item';
@@ -64,8 +75,10 @@ export class InteractionsComponent {
   readonly loadState = signal<'loading' | 'loaded' | 'error'>('loading');
   readonly searchTerm = signal(this.initial.term);
   readonly statusFilter = signal<string | null>(this.initial.status);
-  private readonly requestedCategory = signal<string | null>(this.initial.category);
-  // Rango que se pide al servidor; el resto de los filtros se aplica sobre lo cargado
+  readonly categoryFilter = signal<string | null>(this.initial.category);
+  // Categorias vistas en todas las cargas: con el filtro en el servidor la lista no las trae todas
+  private readonly knownCategories = signal<string[]>(this.initial.category ? [this.initial.category] : []);
+  // Rango que se pide al servidor, junto con estado, categoria y ticket; la busqueda por asunto se aplica sobre lo cargado
   readonly range = signal<HistoryRange | null>(this.initial.range);
   readonly page = signal(this.initial.page);
   readonly pageSize = signal(this.initial.pageSize);
@@ -77,6 +90,10 @@ export class InteractionsComponent {
   readonly rangeStart = new FormControl<Date | null>(null);
   readonly rangeEnd = new FormControl<Date | null>(null);
   private loadSubscription: Subscription | null = null;
+  private moreSubscription: Subscription | null = null;
+  readonly loadingMore = signal(false);
+  readonly loadMoreError = signal(false);
+  readonly subjectSearchNote = SUBJECT_SEARCH_NOTE;
   readonly historyLimit = this.interactionsService.historyLimit;
   readonly statusOptions = STATUS_FILTER_OPTIONS;
   readonly skeletonRows = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -91,21 +108,32 @@ export class InteractionsComponent {
     }),
   );
 
-  // Tickets que el limite pudo cortar y todavia no se completaron
+  // Lo que decide el servidor; si cambia, se vuelve a pedir la lista desde el principio
+  private readonly serverFilters = computed<ServerFilters>(
+    () => ({
+      range: this.range(),
+      status: this.statusFilter(),
+      category: this.categoryFilter(),
+      issueKey: issueKeyOf(this.searchTerm()),
+    }),
+    { equal: sameServerFilters },
+  );
+
+  readonly hasMore = computed(() => this.items().length < this.total());
+  readonly showSubjectNote = computed(() => isSubjectSearch(this.searchTerm()));
+  readonly loadMoreLabel = computed(() => loadMoreText(this.historyLimit, this.items().length, this.total()));
+
+  // Tickets que el corte de la lista pudo dejar incompletos y todavia no se
+  // completaron; con todo cargado no hay ninguno
   private readonly incompleteKeys = computed(() =>
-    unresolvedIncompleteKeys(this.items(), this.historyLimit, this.completedKeys()),
+    this.hasMore()
+      ? unresolvedIncompleteKeys(this.items(), this.items().length, this.completedKeys())
+      : new Set<string>(),
   );
 
   readonly cases = computed(() => buildCases(this.allItems(), this.filteredItems(), this.incompleteKeys()));
 
-  readonly categoryOptions = computed(() => {
-    const set = new Set(
-      this.allItems()
-        .map((item) => item.category)
-        .filter((category): category is string => !!category),
-    );
-    return Array.from(set).sort();
-  });
+  readonly categoryOptions = computed(() => mergeCategories(this.knownCategories(), [], this.categoryFilter()));
 
   // Los casos abiertos que no estan entre los cargados se ignoran
   readonly knownExpandedCases = computed(() => {
@@ -113,13 +141,6 @@ export class InteractionsComponent {
     const known = new Set(this.allItems().map((item) => item.issue_key));
     return this.expandedCases().filter((key) => known.has(key));
   });
-
-  // Una categoria de la URL que no esta entre las cargadas se ignora
-  readonly categoryFilter = computed(() =>
-    this.loadState() === 'loaded'
-      ? sanitizeCategory(this.requestedCategory(), this.categoryOptions())
-      : this.requestedCategory(),
-  );
 
   // Lo que se exporta es lo que se esta viendo: mismos filtros que la lista
   readonly exportFilters = computed(() => ({
@@ -150,19 +171,30 @@ export class InteractionsComponent {
   readonly effectivePage = computed(() => this.pagination().page);
   readonly totalPages = computed(() => this.pagination().totalPages);
 
-  readonly limitNotice = computed(() => limitNoticeText(this.items().length, this.total(), this.range() !== null));
+  readonly limitNotice = computed(() => countNoticeText(this.totalFiltered(), this.items().length, this.total()));
+  readonly casesChip = computed(() => casesChipText(this.totalFiltered(), this.items().length, this.total()));
+
+  private readonly hasServerFilters = computed(() => {
+    const { status, category, issueKey } = this.serverFilters();
+    return status !== null || category !== null || issueKey !== null;
+  });
 
   readonly rowsState = computed<RowsState>(() => {
     if (this.loadState() === 'loading') return 'loading';
     if (this.loadState() === 'error') return 'error';
-    if (this.items().length === 0) return 'empty';
+    if (this.items().length === 0) return this.hasServerFilters() ? 'no-results' : 'empty';
     if (this.cases().length === 0) return 'no-results';
     return 'loaded';
   });
 
   constructor() {
     this.syncRangeControls();
-    this.loadHistory();
+
+    // La primera vez y cada vez que cambia un filtro del servidor se pide la lista de nuevo
+    effect(() => {
+      this.serverFilters();
+      untracked(() => this.loadHistory());
+    });
 
     // Cada cambio se escribe en la URL sin sumar entradas al historial del
     // navegador: Atras vuelve a la pantalla anterior, no al estado anterior
@@ -211,15 +243,19 @@ export class InteractionsComponent {
 
   loadHistory(): void {
     this.loadState.set('loading');
+    this.moreSubscription?.unsubscribe();
+    this.loadingMore.set(false);
+    this.loadMoreError.set(false);
     // Un pedido nuevo descarta el anterior: una respuesta lenta de otro rango no pisa a la actual
     this.loadSubscription?.unsubscribe();
     this.loadSubscription = this.interactionsService
-      .listRecent(this.range())
+      .listChunk(this.serverFilters(), 0)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ items, total }) => {
           this.items.set(items);
           this.total.set(total);
+          this.knownCategories.update((known) => mergeCategories(known, items, null));
           this.extraItems.set([]);
           this.completedKeys.set(new Set());
           this.completion.set({});
@@ -227,6 +263,31 @@ export class InteractionsComponent {
         },
         error: () => {
           this.loadState.set('error');
+        },
+      });
+  }
+
+  // Pide la tanda siguiente con los mismos filtros y la agrega a lo cargado:
+  // no toca la pagina ni los casos abiertos
+  loadMore(): void {
+    if (this.loadingMore() || !this.hasMore()) return;
+    this.loadingMore.set(true);
+    this.loadMoreError.set(false);
+    this.moreSubscription = this.interactionsService
+      .listChunk(this.serverFilters(), this.items().length)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ items, total }) => {
+          const merged = mergeInteractions(this.items(), items);
+          // Si no llego nada nuevo se deja de ofrecer, para no pedir lo mismo una y otra vez
+          this.total.set(merged.length > this.items().length ? total : merged.length);
+          this.items.set(merged);
+          this.knownCategories.update((known) => mergeCategories(known, items, null));
+          this.loadingMore.set(false);
+        },
+        error: () => {
+          this.loadingMore.set(false);
+          this.loadMoreError.set(true);
         },
       });
   }
@@ -260,7 +321,6 @@ export class InteractionsComponent {
     this.range.set(next);
     this.page.set(1);
     this.expandedCases.set([]);
-    this.loadHistory();
   }
 
   onSearchInput(event: Event): void {
@@ -272,17 +332,19 @@ export class InteractionsComponent {
   onStatusFilterChange(value: string | null): void {
     this.statusFilter.set(value);
     this.page.set(1);
+    this.expandedCases.set([]);
   }
 
   onCategoryFilterChange(value: string | null): void {
-    this.requestedCategory.set(value);
+    this.categoryFilter.set(value);
     this.page.set(1);
+    this.expandedCases.set([]);
   }
 
   clearFilters(): void {
     this.searchTerm.set('');
     this.statusFilter.set(null);
-    this.requestedCategory.set(null);
+    this.categoryFilter.set(null);
     this.page.set(1);
     this.rangeStart.setValue(null, { emitEvent: false });
     this.rangeEnd.setValue(null, { emitEvent: false });

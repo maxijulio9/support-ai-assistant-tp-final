@@ -53,8 +53,8 @@ function parseExpanded(raw: string | null): string[] {
   return Array.from(new Set(keys)).slice(0, MAX_EXPANDED);
 }
 
-// validStatuses: los estados que existen. Una categoria desconocida no se
-// puede juzgar aca, porque sale de los datos cargados: ver sanitizeCategory.
+// validStatuses: los estados que existen. La categoria se manda tal cual al
+// servidor: si no existe, la lista vuelve vacia.
 export function parseHistoryParams(
   params: ParamSource,
   validStatuses: readonly string[],
@@ -89,11 +89,6 @@ export function serializeHistoryParams(state: HistoryViewState): Record<string, 
     [HISTORY_PARAMS.pageSize]: parsePageSize(state.pageSize) === DEFAULT_PAGE_SIZE ? null : String(parsePageSize(state.pageSize)),
     [HISTORY_PARAMS.expanded]: state.expanded.length > 0 ? state.expanded.join(EXPANDED_SEPARATOR) : null,
   };
-}
-
-// Una categoria que no esta entre las de los datos cargados se ignora
-export function sanitizeCategory(category: string | null, availableCategories: readonly string[]): string | null {
-  return category !== null && availableCategories.includes(category) ? category : null;
 }
 
 export function toggleExpanded(expanded: readonly string[], issueKey: string): string[] {

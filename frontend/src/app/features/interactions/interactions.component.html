@@ -13,7 +13,7 @@
           [periodTotal]="periodTotal()"
           [disabled]="filteredItems().length === 0"
         />
-        <span class="app-page-chip">{{ totalFiltered() }} {{ totalFiltered() === 1 ? 'caso' : 'casos' }}</span>
+        <span class="app-page-chip">{{ casesChip() }}</span>
       }
     </div>
   </header>
@@ -62,6 +62,10 @@
     }
 
   </div>
+
+  @if (showSubjectNote()) {
+    <p class="interactions-truncated">{{ subjectSearchNote }}</p>
+  }
 
   @if (limitNotice(); as notice) {
     <p class="interactions-truncated">{{ notice }}</p>
@@ -112,12 +116,23 @@
   @if (rowsState() === 'loaded') {
     <app-case-table
       [cases]="pageItems()"
-      [loadLimit]="historyLimit"
+      [loadLimit]="items().length"
       [expanded]="expandedCases()"
       [completion]="completion()"
       (toggled)="onCaseToggled($event)"
       (retryCompletion)="completeCase($event)"
     />
+  }
+
+  @if (loadState() === 'loaded' && loadMoreLabel(); as label) {
+    <div class="interactions-load-more">
+      <button mat-stroked-button type="button" [disabled]="loadingMore()" (click)="loadMore()">
+        {{ loadingMore() ? 'Cargando' : label }}
+      </button>
+      @if (loadMoreError()) {
+        <span class="interactions-truncated" role="alert">No se pudo cargar. Intentá de nuevo.</span>
+      }
+    </div>
   }
 
   <div class="interactions-pagination">

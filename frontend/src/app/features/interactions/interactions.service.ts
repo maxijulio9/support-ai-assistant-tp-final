@@ -4,7 +4,8 @@ import { Observable, map } from 'rxjs';
 import { ApiConfiguration } from '../../api/api-configuration';
 import { listInteractionsApiInteractionsGet } from '../../api/fn/internal-api/list-interactions-api-interactions-get';
 import { getInteractionDetailApiInteractionsInteractionIdGet } from '../../api/fn/internal-api/get-interaction-detail-api-interactions-interaction-id-get';
-import { HistoryRange, rangeApiParams } from './history-range';
+import { HistoryRange } from './history-range';
+import { ServerFilters, listParams } from './history-query';
 import { InteractionListItem } from '../../api/models/interaction-list-item';
 import { InteractionDetailResponse } from '../../api/models/interaction-detail-response';
 
@@ -26,31 +27,28 @@ export class InteractionsService {
 
   readonly historyLimit = HISTORY_LIMIT;
 
-  // Con rango, el servidor devuelve solo lo de esos dias argentinos (ver rangeApiParams)
-  listRecent(range: HistoryRange | null = null): Observable<InteractionsPage> {
-    return listInteractionsApiInteractionsGet(this.http, this.apiConfig.rootUrl, {
-      ...rangeApiParams(range),
-      limit: HISTORY_LIMIT,
-      offset: 0,
-    }).pipe(map((response) => ({ items: response.body.interactions, total: response.body.total })));
+  // Una tanda de la lista: periodo, estado, categoria y ticket los filtra el
+  // servidor, y offset es la cantidad ya cargada (0 la primera vez)
+  listChunk(filters: ServerFilters, offset: number): Observable<InteractionsPage> {
+    return listInteractionsApiInteractionsGet(this.http, this.apiConfig.rootUrl, listParams(filters, HISTORY_LIMIT, offset)).pipe(
+      map((response) => ({ items: response.body.interactions, total: response.body.total })),
+    );
   }
 
-  // Una pagina de la exportacion: el periodo, con estado y categoria si hay
-  // (el servidor los filtra igual que la lista) y total ya filtrado
+  // Una pagina de la exportacion: el periodo, con estado, categoria y ticket
+  // si hay (el servidor los filtra igual que la lista) y total ya filtrado
   listPage(params: {
     range: HistoryRange | null;
     status: string | null;
     category: string | null;
+    issueKey: string | null;
     limit: number;
     offset: number;
   }): Observable<InteractionsPage> {
-    return listInteractionsApiInteractionsGet(this.http, this.apiConfig.rootUrl, {
-      ...rangeApiParams(params.range),
-      ...(params.status ? { decision: params.status } : {}),
-      ...(params.category ? { category: params.category } : {}),
-      limit: params.limit,
-      offset: params.offset,
-    }).pipe(map((response) => ({ items: response.body.interactions, total: response.body.total })));
+    const { limit, offset, ...filters } = params;
+    return listInteractionsApiInteractionsGet(this.http, this.apiConfig.rootUrl, listParams(filters, limit, offset)).pipe(
+      map((response) => ({ items: response.body.interactions, total: response.body.total })),
+    );
   }
 
   // Todas las interacciones de un ticket, para completar un caso que el

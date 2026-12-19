@@ -6,7 +6,6 @@ import {
   isSingleInteraction,
   possiblyIncompleteDetail,
   possiblyIncompleteKeys,
-  limitNoticeText,
   mergeInteractions,
   unresolvedIncompleteKeys,
 } from './case-grouping';
@@ -321,26 +320,5 @@ describe('completar un caso posiblemente incompleto', () => {
     expect(group.interactions).toHaveLength(3);
     expect(group.loadedCount).toBe(3);
     expect(group.possiblyIncomplete).toBe(false);
-  });
-});
-
-describe('limitNoticeText', () => {
-  it('avisa con el total real cuando hay mas de lo cargado', () => {
-    expect(limitNoticeText(200, 1342)).toBe('Mostrando las últimas 200 de 1342 interacciones');
-  });
-
-  it('con rango aclara que el total es del periodo', () => {
-    expect(limitNoticeText(200, 1342, true)).toBe('Mostrando las últimas 200 de 1342 interacciones del período');
-  });
-
-  it('con rango y sin cortes no avisa', () => {
-    expect(limitNoticeText(37, 37, true)).toBeNull();
-    expect(limitNoticeText(200, 200, true)).toBeNull();
-  });
-
-  it('no avisa si el total es igual o menor a lo cargado', () => {
-    expect(limitNoticeText(200, 200)).toBeNull();
-    expect(limitNoticeText(37, 37)).toBeNull();
-    expect(limitNoticeText(37, 0)).toBeNull();
   });
 });
