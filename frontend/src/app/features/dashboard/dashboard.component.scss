@@ -4,6 +4,13 @@
   container-type: inline-size;
 }
 
+.dashboard-period-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-md);
+  min-width: 0;
+}
+
 .dashboard-period {
   display: flex;
   flex-wrap: wrap;
@@ -50,7 +57,6 @@
 
 .dashboard-period-label,
 .dashboard-card-subtitle,
-.dashboard-kpi-note,
 .dashboard-kpi-label {
   font: var(--mat-sys-body-medium);
   color: var(--app-color-text-secondary);
@@ -362,17 +368,11 @@
 .dashboard-skeleton-line--lg {
   height: 1.5rem;
 }
-@container (min-width: 400px) {
+// Tres tarjetas: en una columna hasta que entran las tres en una fila
+@container (min-width: 560px) {
   .dashboard-kpis,
   .dashboard-skeleton-kpis {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@container (min-width: 920px) {
-  .dashboard-kpis,
-  .dashboard-skeleton-kpis {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
@@ -380,5 +380,11 @@
   .dashboard-main,
   .dashboard-skeleton-charts {
     grid-template-columns: 2fr 1fr;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .dashboard-period-section {
+    gap: var(--app-space-sm);
   }
 }

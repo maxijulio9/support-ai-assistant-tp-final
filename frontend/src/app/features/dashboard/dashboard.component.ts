@@ -127,10 +127,8 @@ export class DashboardComponent {
   });
 
   // --- KPIs ---
-  // Total de solicitudes se sigue calculando (lo usan el donut y el footer),
-  // pero dejo de ser una tarjeta de KPI propia: ese lugar lo ocupa "En
-  // revision ahora" (banner de abajo), igual que en el mock de Inicio. El
-  // total y su tendencia quedan para la pantalla de Metricas.
+  // El total de solicitudes lo usan el chip del encabezado, el donut y el
+  // footer; no es una tarjeta de KPI propia. Su tendencia queda para Metricas.
   readonly totalInteractions = computed(() => this.summary()?.total_interactions ?? null);
 
   readonly autoPublishRate = computed(() => {
