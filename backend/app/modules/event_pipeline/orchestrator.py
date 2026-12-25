@@ -436,7 +436,8 @@ class Orchestrator:
             return
 
         try:
-            acknowledgment = self.ticket_analyzer.llm_client.generate_escalation_acknowledgment(analysis.summary, None)
+            language_code = analysis.language_code or self._get_project_language(analysis.project_id)
+            acknowledgment = self.ticket_analyzer.llm_client.generate_escalation_acknowledgment(analysis.summary, None, language_code)
             if acknowledgment:
                 await self.jsm_executor.post_comment(issue_key, acknowledgment, public=True)
                 self.interaction_logger.mark_first_response(interaction_id, resolved=False)
@@ -532,6 +533,20 @@ class Orchestrator:
         try:
             row = db.execute(text("SELECT code FROM project WHERE id = :project_id"), {"project_id": project_id}).fetchone()
             return row.code if row else None
+        finally:
+            db.close()
+
+    # idioma del proyecto, para cuando el analisis no lo trae (por ejemplo al escalar desde la revision)
+    def _get_project_language(self, project_id: str | None) -> str | None:
+        if not project_id:
+            return None
+        db = next(get_db())
+        try:
+            row = db.execute(text("SELECT language_code FROM project WHERE id = :id"), {"id": project_id}).fetchone()
+            return row.language_code if row else None
+        except Exception as e:
+            logger.error(f"no se pudo leer el idioma del proyecto {project_id}: {e}")
+            return None
         finally:
             db.close()
 

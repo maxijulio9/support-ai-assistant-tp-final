@@ -89,6 +89,12 @@ Mensaje:
 
 Responde solo con un JSON: {{"verdict": "falta" | "suficiente" | "no_aplica"}}"""
 
+# saludo y cierre fijos del aviso de escalamiento por idioma, sin idioma conocido se usa espanol
+ESCALATION_ACK_FORMAT = {
+    "es": {"name": "español", "greeting": "Hola,", "closing": "Gracias"},
+    "pt": {"name": "portugués", "greeting": "Olá,", "closing": "Obrigado"},
+}
+
 
 class LlmClient:
 
@@ -298,18 +304,21 @@ class LlmClient:
         return None
     
     # genera un acknowledgment corto para el cliente cuando el ticket escala, prompt restrictivo para gastar pocos tokens
-    def generate_escalation_acknowledgment(self, summary: str, description: str | None = None) -> str | None:
+    # se escribe en el idioma del proyecto, igual que el resto de las respuestas al cliente
+    def generate_escalation_acknowledgment(self, summary: str, description: str | None = None, language_code: str | None = None) -> str | None:
         self._refresh()
+        fmt = ESCALATION_ACK_FORMAT.get(language_code or "es", ESCALATION_ACK_FORMAT["es"])
         texto = f"{summary} {description or ''}".strip()
         prompt = (
             "Sos un agente de soporte. Escribi una respuesta breve confirmando al cliente que recibimos su consulta "
             "y que la vamos a revisar a la brevedad. Menciona brevemente el tema puntual de su consulta, sin inventar "
-            "detalles que no esten en el texto. No menciones agentes, humanos, ni el proceso interno de resolucion.\n\n"
+            "detalles que no esten en el texto. No menciones agentes, humanos, ni el proceso interno de resolucion.\n"
+            f"Escribi la respuesta completa en {fmt['name']}, sin importar en que idioma este la consulta.\n\n"
             "Formato exacto, cada linea separada por un salto de linea:\n"
-            "Hola,\n"
+            f"{fmt['greeting']}\n"
             "[una oracion mencionando el tema puntual de la consulta]\n"
             "[una oracion confirmando que lo van a revisar a la brevedad]\n"
-            "Gracias\n\n"
+            f"{fmt['closing']}\n\n"
             f"Consulta del cliente:\n{texto}"
         )
 
